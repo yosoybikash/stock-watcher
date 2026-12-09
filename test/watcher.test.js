@@ -78,4 +78,23 @@ describe("runCheck", () => {
     await runCheck(env, store, { fetchFn, now: NOW });
     expect(await store.getSubscriptions()).toEqual([]);
   });
+
+  it("sends the first-wall alert, then the invest alert, each once", async () => {
+    const env = await makeEnv();
+    const store = createStore(memoryKV(), { watchlist: [{ symbol: "NVDA", dropPercent: 10, watchBelow: 125, buyBelow: 120 }] });
+    await store.addSubscription(await fakeSubscription());
+    let price = 124;
+    let pushes = 0;
+    const fetchFn = async (url) => {
+      if (url.startsWith("https://finnhub.io/")) return new Response(JSON.stringify({ c: price, pc: 128, t: T }));
+      pushes++;
+      return new Response("", { status: 201 });
+    };
+    expect((await runCheck(env, store, { fetchFn, now: NOW }))[0].alerts).toEqual(["watch"]);
+    expect((await runCheck(env, store, { fetchFn, now: NOW }))[0].alerts).toEqual([]);
+    price = 119;
+    expect((await runCheck(env, store, { fetchFn, now: NOW }))[0].alerts).toEqual(["buy"]);
+    expect((await runCheck(env, store, { fetchFn, now: NOW }))[0].alerts).toEqual([]);
+    expect(pushes).toBe(2);
+  });
 });
