@@ -8,14 +8,19 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Stock Watcher</title>
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" href="/icon-192.png">
-  <link rel="apple-touch-icon" href="/icon-192.png">
-  <link rel="stylesheet" href="/style.css?v=3">
+  <link rel="icon" href="/icon-dollar-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon-dollar.png">
+  <link rel="stylesheet" href="/style.css?v=4">
 </head>
 <body>
   <header>
     <h1>Stock Watcher</h1>
-    <span id="market" class="pill"></span>
+    <div class="head-right">
+      <span id="market" class="pill"></span>
+      <button id="notify-btn" type="button" class="bell" aria-label="Alerts" title="Alerts" hidden>
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6v3.6L4.3 15.4A1 1 0 0 0 5.2 17h13.6a1 1 0 0 0 .9-1.6L18 12.6V9a6 6 0 0 0-6-6Z" fill="currentColor"/><path d="M9.5 19a2.5 2.5 0 0 0 5 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="slash" d="M4 3.5 20.5 20" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
   </header>
 
   <main>
@@ -29,13 +34,6 @@
     </section>
 
     <section id="app" hidden>
-      <div id="notify-card" class="card">
-        <div>
-          <strong>Drop alerts</strong>
-          <p id="notify-status" class="muted">Checking…</p>
-        </div>
-        <button id="notify-btn" type="button">Turn on</button>
-      </div>
       <p id="ios-hint" class="hint" hidden>On iPhone, tap Share then “Add to Home Screen”, and open Stock Watcher from there to turn on alerts.</p>
 
       <h2>Watchlist <span id="asof" class="asof"></span></h2>
@@ -52,10 +50,10 @@
         <button id="test-btn" type="button" class="secondary">Send test alert</button>
         <button id="refresh-btn" type="button" class="secondary">Refresh prices</button>
       </div>
-      <p class="muted small">Alerts fire when a stock is at least its drop % below yesterday's close, once per stock per trading day. Prices are checked every 5 minutes while the US market is open. This is a price watcher, not financial advice.</p>
+      <p class="muted small">Tap the bell to turn alerts on or off on this device. A drop alert fires when a stock is at least its drop % below yesterday's close. Tap a stock to set price alerts too: 📉 when it first falls below your first price, and 🚨 with your own message (like INVEST NOW!) below your second price. Each alert fires at most once per stock per trading day. Prices are checked every 5 minutes while the US market is open. This is a price watcher, not financial advice.</p>
     </section>
     <p id="toast" role="status"></p>
   </main>
-  <script src="/app.js?v=3" type="module"></script>
+  <script src="/app.js?v=4" type="module"></script>
 </body>
 </html>

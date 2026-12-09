@@ -120,6 +120,11 @@ async function renderDetail(detail, q) {
       { value: prev, label: "Prev close", kind: "prev" },
       { value: prev * (1 - q.dropPercent / 100), label: `Alert −${q.dropPercent}%`, kind: "alert" },
     ] : [];
+    // Price levels, only when close enough to the chart that they don't flatten it.
+    const lo = Math.min(...pts.map((p) => p[1])), hi = Math.max(...pts.map((p) => p[1]));
+    const near = (v) => v >= lo - (hi - lo) * 1.5 && v <= hi + (hi - lo) * 1.5 && v >= lo * 0.9;
+    if (q.watchBelow && near(q.watchBelow)) refs.push({ value: q.watchBelow, label: "📉 First", kind: "wall" });
+    if (q.buyBelow && near(q.buyBelow)) refs.push({ value: q.buyBelow, label: "🚨 Invest", kind: "buy" });
     detailChart(plot, pts, { range: openRange, baseline: base, refs });
     const chg = ((pts[pts.length - 1][1] - base) / base) * 100;
     period.textContent = `${chg >= 0 ? "+" : ""}${chg.toFixed(2)}% ${isDay ? "today" : `over ${openRange}`}`;
@@ -131,6 +136,37 @@ async function renderDetail(detail, q) {
   } finally {
     plot.classList.remove("loading");
   }
+}
+
+const DEFAULT_BUY_MESSAGE = "INVEST NOW!";
+
+function buildLevelsForm(q) {
+  const form = document.createElement("form");
+  form.className = "levels";
+  form.innerHTML = `
+    <label>Drop alert % (vs. yesterday)<input name="dropPercent" type="number" min="0.1" max="50" step="0.1" required></label>
+    <label>📉 First alert below $<input name="watchBelow" type="number" min="0.01" step="0.01" placeholder="e.g. 125"></label>
+    <label>🚨 Second alert below $<input name="buyBelow" type="number" min="0.01" step="0.01" placeholder="e.g. 120"></label>
+    <label>Second alert message<input name="buyMessage" maxlength="40" placeholder="${DEFAULT_BUY_MESSAGE}"></label>
+    <div class="save"><span class="muted small">Empty price = off</span><button type="submit">Save alerts</button></div>`;
+  form.dropPercent.value = q.dropPercent;
+  form.watchBelow.value = q.watchBelow ?? "";
+  form.buyBelow.value = q.buyBelow ?? "";
+  form.buyMessage.value = q.buyMessage ?? "";
+  form.onclick = (e) => e.stopPropagation();
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = form.elements;
+    const updated = {
+      symbol: q.symbol,
+      dropPercent: Number(f.dropPercent.value),
+      watchBelow: f.watchBelow.value || undefined,
+      buyBelow: f.buyBelow.value || undefined,
+      buyMessage: f.buyMessage.value.trim() || undefined,
+    };
+    if (await saveWatchlist(watchlist.map((w) => (w.symbol === q.symbol ? updated : w)))) toast(`Alerts saved for ${q.symbol}`);
+  };
+  return form;
 }
 
 function buildDetail(q) {
@@ -155,7 +191,7 @@ function buildDetail(q) {
   source.className = "source";
   const stats = document.createElement("div");
   stats.className = "stats";
-  detail.append(stats, ranges, plot, source);
+  detail.append(buildLevelsForm(q), stats, ranges, plot, source);
   renderStats(detail, q);
   return detail;
 }
@@ -169,13 +205,22 @@ function render(quotes) {
     const hasPrice = typeof q.price === "number";
     const chg = hasPrice ? q.change : 0;
     const alerting = hasPrice && chg <= -q.dropPercent;
+    const badges = [];
+    if (hasPrice && q.buyBelow && q.price <= q.buyBelow) badges.push(["buy", `🚨 ${q.buyMessage || DEFAULT_BUY_MESSAGE}`]);
+    else if (hasPrice && q.watchBelow && q.price <= q.watchBelow) badges.push(["wall", `📉 Below $${q.watchBelow}`]);
+    if (alerting) badges.push(["", "ALERT"]);
+    const sub = [`−${q.dropPercent}%`];
+    if (q.watchBelow) sub.push(`📉 $${q.watchBelow}`);
+    if (q.buyBelow) sub.push(`🚨 $${q.buyBelow}`);
     li.innerHTML = `
-      <div><span class="sym"></span>${alerting ? '<span class="alerting">ALERT</span>' : ""}<div class="sub">Alert at −${q.dropPercent}%</div></div>
+      <div><span class="sym"></span><span class="badges"></span><div class="sub">Alerts: ${sub.map((t) => `<span class="nw">${t}</span>`).join(" · ")}</div></div>
       <div class="sparkholder"></div>
       <div class="price">${hasPrice ? `$${q.price.toFixed(2)}<div class="chg ${chg < 0 ? "down" : "up"}">${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%</div>` : `<span class="muted small">${q.error ? "No data" : "…"}</span>`}</div>
       <button class="icon" aria-label="Remove">✕</button>`;
     li.querySelector(".sym").textContent = q.symbol;
-    li.querySelector("button").onclick = (e) => {
+    li.querySelector(".badges").append(...badges.map(([kind, text]) =>
+      Object.assign(document.createElement("span"), { className: `alerting ${kind}`.trim(), textContent: text })));
+    li.querySelector("button.icon").onclick = (e) => {
       e.stopPropagation();
       saveWatchlist(watchlist.filter((w) => w.symbol !== q.symbol));
     };
@@ -217,7 +262,8 @@ async function saveWatchlist(list) {
   try {
     watchlist = await api("/api/watchlist", { method: "PUT", body: list });
     await loadQuotes();
-  } catch (err) { toast(err.message); }
+    return true;
+  } catch (err) { toast(err.message); return false; }
 }
 
 // ---- Push notifications ----
@@ -235,30 +281,34 @@ async function currentSubscription() {
   return reg.pushManager.getSubscription();
 }
 
-async function updateNotifyUi() {
-  const status = $("notify-status");
+let notifyState = "off"; // on | off | blocked | unsupported
+
+function setBell(state, label) {
+  notifyState = state;
   const btn = $("notify-btn");
+  btn.hidden = false;
+  btn.className = `bell ${state}`;
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
+}
+
+async function updateNotifyUi() {
   $("ios-hint").hidden = !(isIos && !isStandalone);
   if (!("PushManager" in window)) {
-    status.textContent = isIos ? "Add to Home Screen first (see below)." : "This browser doesn't support push.";
-    btn.hidden = true;
+    setBell("unsupported", isIos ? "Alerts: add to Home Screen first" : "Alerts: not supported in this browser");
     return;
   }
   const sub = await currentSubscription();
-  btn.hidden = false;
-  if (Notification.permission === "denied") {
-    status.textContent = "Notifications are blocked in settings.";
-    btn.hidden = true;
-  } else if (sub) {
-    status.textContent = "On for this device.";
-    btn.textContent = "Turn off";
-  } else {
-    status.textContent = "Off for this device.";
-    btn.textContent = "Turn on";
-  }
+  if (Notification.permission === "denied") setBell("blocked", "Alerts blocked in settings");
+  else if (sub) setBell("on", "Alerts on for this device. Tap to turn off");
+  else setBell("off", "Alerts off. Tap to turn on");
 }
 
 async function toggleNotifications() {
+  if (notifyState === "unsupported" || notifyState === "blocked") {
+    toast($("notify-btn").title);
+    return;
+  }
   try {
     const existing = await currentSubscription();
     if (existing) {

@@ -62,6 +62,64 @@ export function formatAlert(a) {
   };
 }
 
+export const DEFAULT_BUY_MESSAGE = "INVEST NOW!";
+
+export function levelKey(symbol, tradingDay, level) {
+  return `alerted:${tradingDay}:${symbol}:${level}`;
+}
+
+/**
+ * Price-level alerts. `watchBelow` is the first wall (e.g. $125); `buyBelow` is the
+ * deeper level (e.g. $120) with its own message (default "INVEST NOW!").
+ * Each level alerts at most once per trading day. If one check finds the price
+ * already under both, only the deeper alert is sent and both are marked sent.
+ * @returns {Array<{key:string, keys:string[], level:"watch"|"buy", symbol:string, price:number, previousClose:number, change:number, threshold:number, message?:string, tradingDay:string}>}
+ */
+export function evaluateLevels(rule, quote, alreadyAlerted) {
+  if (!quote || !quote.c || !quote.t) return [];
+  const sent = alreadyAlerted instanceof Set ? alreadyAlerted : new Set(alreadyAlerted);
+  const tradingDay = nyDate(quote.t);
+  const base = { symbol: rule.symbol, price: quote.c, previousClose: quote.pc, change: percentChange(quote.c, quote.pc), tradingDay };
+  const watchKey = levelKey(rule.symbol, tradingDay, "watch");
+  const buyKey = levelKey(rule.symbol, tradingDay, "buy");
+  if (rule.buyBelow && quote.c <= rule.buyBelow && !sent.has(buyKey)) {
+    const keys = rule.watchBelow ? [buyKey, watchKey] : [buyKey];
+    return [{ ...base, key: buyKey, keys, level: "buy", threshold: rule.buyBelow, message: rule.buyMessage || DEFAULT_BUY_MESSAGE }];
+  }
+  if (rule.watchBelow && quote.c <= rule.watchBelow && !sent.has(watchKey)) {
+    return [{ ...base, key: watchKey, keys: [watchKey], level: "watch", threshold: rule.watchBelow }];
+  }
+  return [];
+}
+
+const money = (n) => `$${n.toFixed(2)}`;
+const short = (n) => (Number.isInteger(n) ? `$${n}` : money(n));
+const todayNote = (a) => (a.previousClose ? ` (${a.change >= 0 ? "+" : "−"}${Math.abs(a.change).toFixed(1)}% today)` : "");
+
+export function formatLevelAlert(a) {
+  if (a.level === "buy") {
+    return {
+      title: `🚨 ${a.symbol} under ${short(a.threshold)}: ${a.message}`,
+      body: `Now ${money(a.price)}, below your ${short(a.threshold)} level${todayNote(a)}.`,
+      tag: a.key,
+      url: "/",
+    };
+  }
+  return {
+    title: `📉 ${a.symbol} broke below ${short(a.threshold)}`,
+    body: `Now ${money(a.price)}. First wall breached${todayNote(a)}.`,
+    tag: a.key,
+    url: "/",
+  };
+}
+
+function optionalPrice(value, label, symbol) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const n = Number(value);
+  if (!(n > 0 && n < 1e6)) throw new Error(`${label} for ${symbol} must be a price above $0`);
+  return Math.round(n * 100) / 100;
+}
+
 /** Normalise a user-supplied watchlist. Throws on bad input. */
 export function parseWatchlist(input) {
   if (!Array.isArray(input) || input.length === 0) throw new Error("Watchlist must be a non-empty list");
@@ -74,6 +132,18 @@ export function parseWatchlist(input) {
     if (!(dropPercent > 0 && dropPercent <= 50)) throw new Error(`Drop % for ${symbol} must be between 0 and 50`);
     if (seen.has(symbol)) throw new Error(`Duplicate symbol: ${symbol}`);
     seen.add(symbol);
-    return { symbol, dropPercent };
+    const watchBelow = optionalPrice(item.watchBelow, "First alert price", symbol);
+    const buyBelow = optionalPrice(item.buyBelow, "Invest price", symbol);
+    if (watchBelow && buyBelow && buyBelow >= watchBelow) {
+      throw new Error(`For ${symbol}, the invest price must be below the first alert price`);
+    }
+    const out = { symbol, dropPercent };
+    if (watchBelow) out.watchBelow = watchBelow;
+    if (buyBelow) {
+      out.buyBelow = buyBelow;
+      const msg = String(item.buyMessage || "").trim().slice(0, 40);
+      if (msg && msg !== DEFAULT_BUY_MESSAGE) out.buyMessage = msg;
+    }
+    return out;
   });
 }

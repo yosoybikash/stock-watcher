@@ -3,6 +3,7 @@
 A home-screen web app that watches US stocks and sends a push notification to your phone when one drops.
 
 - **Rule:** alert when a stock is at least its drop % below yesterday's close (default 3%). At most one alert per stock per trading day.
+- **Price levels (optional, per stock):** tap a stock to set a first alert price (e.g. $125, sends "📉 NVDA broke below $125") and a second, lower price (e.g. $120, sends "🚨 NVDA under $120: INVEST NOW!" or your own message). Each fires at most once per stock per trading day; if the price gaps below both at once, only the second is sent.
 - **Schedule:** checks every 5 minutes, 9:30–16:00 New York time, Monday to Friday.
 - **Default watchlist:** AAPL, NVDA, TSLA at 3%. Add or remove stocks in the app.
 - **Cost:** free. Runs on Cloudflare Workers' free plan, and prices come from Finnhub's free tier.
