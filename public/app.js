@@ -144,7 +144,7 @@ function buildLevelsForm(q) {
   const form = document.createElement("form");
   form.className = "levels";
   form.innerHTML = `
-    <label>Drop alert % (vs. yesterday)<input name="dropPercent" type="number" min="0.1" max="50" step="0.1" required></label>
+    <label>📊 Drop alert %<input name="dropPercent" type="number" min="0.1" max="50" step="0.1" required></label>
     <label>📉 First alert below $<input name="watchBelow" type="number" min="0.01" step="0.01" placeholder="e.g. 125"></label>
     <label>🚨 Second alert below $<input name="buyBelow" type="number" min="0.01" step="0.01" placeholder="e.g. 120"></label>
     <label>Second alert message<input name="buyMessage" maxlength="40" placeholder="${DEFAULT_BUY_MESSAGE}"></label>
@@ -353,4 +353,14 @@ $("test-btn").onclick = async () => {
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
 if (token) showApp(); else showLogin();
-setInterval(() => { if (!document.hidden && token) loadQuotes(); }, 60_000);
+// Don't redraw while you're typing in a form, or it would wipe what you typed.
+const editing = () => document.activeElement?.matches?.("input, textarea, select");
+setInterval(() => { if (!document.hidden && token && !editing()) loadQuotes(); }, 60_000);
+
+function greet() {
+  const h = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23" }).format(new Date()));
+  const part = h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+  $("greeting").textContent = `${part} · ${new Date().toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}`;
+}
+greet();
+setInterval(greet, 10 * 60_000);
